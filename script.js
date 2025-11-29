@@ -1,6 +1,9 @@
 (() => {
   'use strict';
 
+  // ====== ACCOUNT MANAGER INITIALIZATION ======
+  const accountManager = new AccountManager();
+
   // ====== DOM REFERENCES ======
   // Auth
   const authSection = document.getElementById('auth');
@@ -17,6 +20,7 @@
   const navDashboard = document.getElementById('navDashboard');
   const navBills = document.getElementById('navBills');
   const navCatalog = document.getElementById('navCatalog');
+  const navAccount = document.getElementById('navAccount');
   const themeToggleNav = document.getElementById('themeToggleNav');
   const logoutNavBtn = document.getElementById('logoutNavBtn');
 
@@ -24,6 +28,7 @@
   const dashboardView = document.getElementById('dashboardView');
   const billsView = document.getElementById('billsView');
   const catalogView = document.getElementById('catalogView');
+  const accountView = document.getElementById('accountView');
   const pageTitle = document.getElementById('pageTitle');
 
   // Header
@@ -82,13 +87,25 @@
   const overlayOwnerName = document.getElementById('overlayOwnerName');
   const overlayShopName = document.getElementById('overlayShopName');
 
+  // Account Management
+  const accountUsername = document.getElementById('accountUsername');
+  const accountEmail = document.getElementById('accountEmail');
+  const accountPhone = document.getElementById('accountPhone');
+  const accountOwner = document.getElementById('accountOwner');
+  const accountShop = document.getElementById('accountShop');
+  const accountCreated = document.getElementById('accountCreated');
+  const updateAccountForm = document.getElementById('updateAccountForm');
+  const changePasswordForm = document.getElementById('changePasswordForm');
+  const exportDataBtn = document.getElementById('exportDataBtn');
+  const importDataBtn = document.getElementById('importDataBtn');
+  const importFileInput = document.getElementById('importFileInput');
+  const forgotPasswordBtn = document.getElementById('forgotPassword');
+
   // ====== STORAGE KEYS ======
   const CATALOG_KEY = 'bill_catalog_v1';
   const ITEMS_KEY = 'bill_items_v1';
   const EXTRAS_KEY = 'bill_extras_v1';
   const THEME_KEY = 'ui_theme';
-  const CREDS_KEY = 'admin_creds_v1';
-  const SESSION_KEY = 'admin_session_v1';
   const HISTORY_KEY = 'bill_history_v1';
 
   // ====== IN-MEMORY CACHES ======
@@ -100,48 +117,52 @@
   // ====== STORAGE HELPERS (with caching) ======
   function loadCatalog() {
     if (catalogCache !== null) return catalogCache;
-    try { catalogCache = JSON.parse(localStorage.getItem(CATALOG_KEY)) || []; } catch { catalogCache = []; }
+    catalogCache = accountManager.loadUserData(CATALOG_KEY, []);
     return catalogCache;
   }
-  function saveCatalog(items) { catalogCache = items || []; localStorage.setItem(CATALOG_KEY, JSON.stringify(catalogCache)); }
+  function saveCatalog(items) { 
+    catalogCache = items || []; 
+    accountManager.saveUserData(CATALOG_KEY, catalogCache); 
+  }
 
   function loadItems() {
     if (itemsCache !== null) return itemsCache;
-    try { itemsCache = JSON.parse(localStorage.getItem(ITEMS_KEY)) || []; } catch { itemsCache = []; }
+    itemsCache = accountManager.loadUserData(ITEMS_KEY, []);
     return itemsCache;
   }
-  function saveItems(items) { itemsCache = items || []; localStorage.setItem(ITEMS_KEY, JSON.stringify(itemsCache)); }
+  function saveItems(items) { 
+    itemsCache = items || []; 
+    accountManager.saveUserData(ITEMS_KEY, itemsCache); 
+  }
 
   function loadExtras() {
     if (extrasCache !== null) return extrasCache;
-    try { extrasCache = JSON.parse(localStorage.getItem(EXTRAS_KEY)) || []; } catch { extrasCache = []; }
+    extrasCache = accountManager.loadUserData(EXTRAS_KEY, []);
     return extrasCache;
   }
-  function saveExtras(extras) { extrasCache = extras || []; localStorage.setItem(EXTRAS_KEY, JSON.stringify(extrasCache)); }
+  function saveExtras(extras) { 
+    extrasCache = extras || []; 
+    accountManager.saveUserData(EXTRAS_KEY, extrasCache); 
+  }
 
   function loadHistory() {
     if (historyCache !== null) return historyCache;
-    try { historyCache = JSON.parse(localStorage.getItem(HISTORY_KEY)) || []; } catch { historyCache = []; }
+    historyCache = accountManager.loadUserData(HISTORY_KEY, []);
     return historyCache;
   }
-  function saveHistory(h) { historyCache = h || []; localStorage.setItem(HISTORY_KEY, JSON.stringify(historyCache)); }
+  function saveHistory(h) { 
+    historyCache = h || []; 
+    accountManager.saveUserData(HISTORY_KEY, historyCache); 
+  }
 
   function loadTheme() { const t = localStorage.getItem(THEME_KEY); return t === 'light' ? 'light' : 'dark'; }
   function applyTheme(t) { document.body.dataset.theme = t; }
   function toggleTheme() { const t = loadTheme() === 'light' ? 'dark' : 'light'; localStorage.setItem(THEME_KEY, t); applyTheme(t); }
 
-  function loadCreds() { try { return JSON.parse(localStorage.getItem(CREDS_KEY)) || null; } catch { return null; } }
-  function saveCreds(c) { localStorage.setItem(CREDS_KEY, JSON.stringify(c)); }
-  function setSession(u) { localStorage.setItem(SESSION_KEY, JSON.stringify({ user: u, at: Date.now() })); }
-  function clearSession() { localStorage.removeItem(SESSION_KEY); }
-  function isAuthed() { return !!localStorage.getItem(SESSION_KEY); }
+  function isAuthed() { return accountManager.isAuthenticated(); }
+  function getCurrentUser() { return accountManager.getCurrentUser(); }
 
-  async function hash(str) {
-    const enc = new TextEncoder().encode(str);
-    const buf = await crypto.subtle.digest('SHA-256', enc);
-    const arr = Array.from(new Uint8Array(buf));
-    return arr.map(b => b.toString(16).padStart(2, '0')).join('');
-  }
+
 
   function money(num) {
     return parseFloat(num || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -167,17 +188,20 @@
     dashboardView.style.display = view === 'dashboard' ? 'block' : 'none';
     billsView.style.display = view === 'bills' ? 'block' : 'none';
     catalogView.style.display = view === 'catalog' ? 'block' : 'none';
+    accountView.style.display = view === 'account' ? 'block' : 'none';
     ownerBadge.style.display = 'block';
 
-    const c = loadCreds();
-    if (c) {
-      ownerName.textContent = c.owner || 'User';
-      shopName.textContent = c.shop || 'Shop';
+    const user = getCurrentUser();
+    if (user) {
+      ownerName.textContent = user.ownerName || 'User';
+      shopName.textContent = user.shopName || 'Shop';
     }
 
     if (view === 'bills') {
       renderBill();
       renderExtras();
+    } else if (view === 'account') {
+      loadAccountInfo();
     }
 
     updatePageTitle(view);
@@ -185,7 +209,12 @@
   }
 
   function updatePageTitle(view) {
-    const titles = { dashboard: 'Dashboard', bills: 'Bill Generator', catalog: 'Product Catalog' };
+    const titles = { 
+      dashboard: 'Dashboard', 
+      bills: 'Bill Generator', 
+      catalog: 'Product Catalog',
+      account: 'Account Settings'
+    };
     pageTitle.textContent = titles[view] || 'Dashboard';
   }
 
@@ -214,8 +243,24 @@
     showApp('catalog');
   });
 
+  navAccount.addEventListener('click', () => {
+    if (!isAuthed()) return;
+    document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+    navAccount.classList.add('active');
+    showApp('account');
+  });
+
   themeToggleNav.addEventListener('click', toggleTheme);
-  logoutNavBtn.addEventListener('click', () => { clearSession(); showAuth(); sidebar.classList.remove('closed'); });
+  logoutNavBtn.addEventListener('click', () => { 
+    accountManager.logout(); 
+    showAuth(); 
+    sidebar.classList.remove('closed'); 
+    // Clear caches
+    catalogCache = null;
+    itemsCache = null;
+    extrasCache = null;
+    historyCache = null;
+  });
 
   // ====== AUTH FORM SWITCHING ======
   switchToLoginLink.addEventListener('click', (e) => {
@@ -646,38 +691,34 @@
   // ====== AUTH HANDLERS ======
   setupForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const u = String(document.getElementById('setupUser').value).trim();
-    const p = String(document.getElementById('setupPass').value);
+    const username = String(document.getElementById('setupUser').value).trim();
+    const password = String(document.getElementById('setupPass').value);
     const email = String(document.getElementById('setupEmail').value).trim();
     const phone = String(document.getElementById('setupPhone').value).trim();
-    const owner = String(document.getElementById('setupOwner').value).trim();
-    const shop = String(document.getElementById('setupShop').value).trim();
+    const ownerName = String(document.getElementById('setupOwner').value).trim();
+    const shopName = String(document.getElementById('setupShop').value).trim();
     
-    if (!u || !p || !email || !phone || !owner || !shop) { showAuthMsg('All fields required'); return; }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showAuthMsg('Invalid email'); return; }
-    // Relaxed phone regex to accept spaces/dashes/plus
-    if (!/^[0-9\+\-\s]{7,20}$/.test(phone)) { showAuthMsg('Invalid phone'); return; }
-    
-    const h = await hash(p);
-    saveCreds({ user: u, pass: h, email, phone, owner, shop });
-    setSession(u);
-    setupForm.reset();
-    showOverlay(owner, shop, () => showApp('dashboard'));
+    try {
+      await accountManager.createAccount({ username, password, email, phone, ownerName, shopName });
+      await accountManager.login(username, password);
+      setupForm.reset();
+      showOverlay(ownerName, shopName, () => showApp('dashboard'));
+    } catch (error) {
+      showAuthMsg(error.message);
+    }
   });
 
   loginForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const u = String(document.getElementById('loginUser').value).trim();
-    const p = String(document.getElementById('loginPass').value);
-    const c = loadCreds();
-    if (!c) { showAuthMsg('No account found'); return; }
-    const h = await hash(p);
-    if (c.user === u && c.pass === h) {
-      setSession(u);
+    const username = String(document.getElementById('loginUser').value).trim();
+    const password = String(document.getElementById('loginPass').value);
+    
+    try {
+      const result = await accountManager.login(username, password);
       loginForm.reset();
-      showOverlay(c.owner, c.shop, () => showApp('dashboard'));
-    } else {
-      showAuthMsg('Invalid username or password');
+      showOverlay(result.account.ownerName, result.account.shopName, () => showApp('dashboard'));
+    } catch (error) {
+      showAuthMsg(error.message);
     }
   });
 
@@ -700,9 +741,131 @@
     }, 1500);
   }
 
+  // ====== ACCOUNT MANAGEMENT HANDLERS ======
+  function loadAccountInfo() {
+    const user = getCurrentUser();
+    if (!user) return;
+
+    accountUsername.textContent = user.username;
+    accountEmail.textContent = user.email;
+    accountPhone.textContent = user.phone;
+    accountOwner.textContent = user.ownerName;
+    accountShop.textContent = user.shopName;
+    accountCreated.textContent = new Date(user.createdAt).toLocaleDateString();
+
+    // Pre-fill update form
+    document.getElementById('updateEmail').value = user.email;
+    document.getElementById('updatePhone').value = user.phone;
+    document.getElementById('updateOwner').value = user.ownerName;
+    document.getElementById('updateShop').value = user.shopName;
+
+    // Update stats
+    document.getElementById('statTotalBills').textContent = user.stats.totalBills || 0;
+    document.getElementById('statTotalRevenue').textContent = 'Rs ' + money(user.stats.totalRevenue || 0);
+    document.getElementById('statProductsCount').textContent = user.stats.productsCount || 0;
+    document.getElementById('statLastLogin').textContent = user.lastLogin ? new Date(user.lastLogin).toLocaleDateString() : 'Never';
+  }
+
+  updateAccountForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const user = getCurrentUser();
+    if (!user) return;
+
+    const updates = {
+      email: document.getElementById('updateEmail').value.trim(),
+      phone: document.getElementById('updatePhone').value.trim(),
+      ownerName: document.getElementById('updateOwner').value.trim(),
+      shopName: document.getElementById('updateShop').value.trim()
+    };
+
+    try {
+      await accountManager.updateAccount(user.id, updates);
+      showBillMsg('Account updated successfully');
+      loadAccountInfo();
+      // Update header
+      ownerName.textContent = updates.ownerName;
+      shopName.textContent = updates.shopName;
+    } catch (error) {
+      showBillMsg('Error updating account: ' + error.message);
+    }
+  });
+
+  changePasswordForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const user = getCurrentUser();
+    if (!user) return;
+
+    const currentPassword = document.getElementById('currentPassword').value;
+    const newPassword = document.getElementById('newPassword').value;
+    const confirmPassword = document.getElementById('confirmPassword').value;
+
+    if (newPassword !== confirmPassword) {
+      showBillMsg('New passwords do not match');
+      return;
+    }
+
+    try {
+      await accountManager.changePassword(user.id, currentPassword, newPassword);
+      showBillMsg('Password changed successfully');
+      changePasswordForm.reset();
+    } catch (error) {
+      showBillMsg('Error changing password: ' + error.message);
+    }
+  });
+
+  exportDataBtn.addEventListener('click', () => {
+    try {
+      const userData = accountManager.exportUserData();
+      const blob = new Blob([JSON.stringify(userData, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `sync-data-${new Date().toISOString().split('T')[0]}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showBillMsg('Data exported successfully');
+    } catch (error) {
+      showBillMsg('Error exporting data: ' + error.message);
+    }
+  });
+
+  importDataBtn.addEventListener('click', () => {
+    importFileInput.click();
+  });
+
+  importFileInput.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const userData = JSON.parse(e.target.result);
+        accountManager.importUserData(userData);
+        showBillMsg('Data imported successfully');
+        // Refresh caches
+        catalogCache = null;
+        itemsCache = null;
+        extrasCache = null;
+        historyCache = null;
+        // Refresh views
+        loadCatalogRender();
+        renderBill();
+        updateDashboardMetrics();
+      } catch (error) {
+        showBillMsg('Error importing data: ' + error.message);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+
+  forgotPasswordBtn.addEventListener('click', () => {
+    showBillMsg('Contact support to reset your password. This is a local storage app.');
+  });
+
   // ====== INITIALIZATION ======
   applyTheme(loadTheme());
-  const creds = loadCreds();
   // ensure caches reflect storage
   catalogCache = null;
   itemsCache = null;
