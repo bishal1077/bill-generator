@@ -1,0 +1,8 @@
+async function check(pwd) {
+  const creds = JSON.parse(localStorage.getItem('admin_creds_v1') || 'null');
+  if (!creds) return 'no creds stored';
+  const enc = new TextEncoder().encode(pwd);
+  const buf = await crypto.subtle.digest('SHA-256', enc);
+  const hex = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,'0')).join('');
+  return { matches: hex === creds.pass, storedUser: creds.user, storedMeta: { email: creds.email, phone: creds.phone, owner: creds.owner, shop: creds.shop } };
+}

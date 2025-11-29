@@ -1,0 +1,2 @@
+localStorage.removeItem('admin_creds_v1');
+location.reload();
